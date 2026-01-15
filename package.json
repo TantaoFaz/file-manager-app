@@ -2,6 +2,13 @@
   "name": "filemanager",
   "version": "1.0.0",
   "dependencies": {
-    "cordova-android": "^12.0.0"
+    "cordova-android": "^12.0.0",
+    "cordova-plugin-file": "^8.0.1"
+  },
+  "cordova": {
+    "plugins": {
+      "cordova-plugin-file": {}
+    },
+    "platforms": ["android"]
   }
 }

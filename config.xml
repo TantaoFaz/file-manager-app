@@ -2,8 +2,20 @@
 <widget id="com.filemanager.app" version="1.0.0" xmlns="http://www.w3.org/ns/widgets">
     <name>FileManager</name>
     <description>Gerenciador de Arquivos</description>
-    <author email="dev@example.com">Dev</author>
+    <author>Dev</author>
     <content src="index.html" />
     <access origin="*" />
-    <preference name="android-targetSdkVersion" value="33" />
+    
+    <preference name="android-targetSdkVersion" value="30" />
+    <preference name="AndroidInsecureFileModeEnabled" value="true" />
+    
+    <platform name="android">
+        <config-file target="AndroidManifest.xml" parent="/manifest">
+            <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+            <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+        </config-file>
+        <config-file target="AndroidManifest.xml" parent="/manifest/application">
+            <application android:requestLegacyExternalStorage="true" />
+        </config-file>
+    </platform>
 </widget>
