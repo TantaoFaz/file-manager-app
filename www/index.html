@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciador de Arquivos</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="header">
+        <button class="menu-toggle" onclick="app.toggleSidebar()">Menu</button>
+        <div class="nav-buttons">
+            <button class="nav-btn" onclick="app.goBack()">Voltar</button>
+            <button class="nav-btn" onclick="app.goForward()">Avançar</button>
+            <button class="nav-btn" onclick="app.goUp()">Subir</button>
+        </div>
+        <div class="breadcrumb" id="breadcrumb"></div>
+        <input type="text" class="search-bar" id="searchInput" placeholder="Buscar arquivos...">
+        <div class="user-menu">U</div>
+    </div>
+
+    <div class="main-container">
+        <div class="overlay" onclick="app.toggleSidebar()"></div>
+        
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-section">
+                <div class="sidebar-title">FAVORITOS</div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                        </svg>
+                    </div>
+                    <span>Armazenamento</span>
+                </div>
+                <div class="sidebar-item" onclick="app.navigateTo('/data/data/com.termux/files/home')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                        </svg>
+                    </div>
+                    <span>Home</span>
+                </div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0/Download')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"/>
+                        </svg>
+                    </div>
+                    <span>Downloads</span>
+                </div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0/DCIM')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                    <span>Fotos</span>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="sidebar-title">LOCAIS</div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0/Documents')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                    </div>
+                    <span>Documentos</span>
+                </div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0/Music')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+                        </svg>
+                    </div>
+                    <span>Musicas</span>
+                </div>
+                <div class="sidebar-item" onclick="app.navigateTo('/storage/emulated/0/Movies')">
+                    <div class="sidebar-icon">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                    <span>Videos</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="content-area">
+            <div class="toolbar">
+                <button class="toolbar-btn primary" onclick="app.showCreateMenu()">Novo</button>
+                <button class="toolbar-btn" onclick="app.uploadFile()">Upload</button>
+                <button class="toolbar-btn" onclick="app.refresh()">Atualizar</button>
+                <button class="toolbar-btn" onclick="app.toggleView()">Visualizacao</button>
+            </div>
+
+            <div class="file-grid" id="fileGrid"></div>
+        </div>
+    </div>
+
+    <div class="status-bar" id="statusBar">
+        <div id="statusInfo">0 itens</div>
+        <div id="statusSpace"></div>
+    </div>
+
+    <div class="context-menu" id="contextMenu">
+        <div class="menu-item" onclick="app.openFile()">Abrir</div>
+        <div class="menu-item" onclick="app.renameFile()">Renomear</div>
+        <div class="menu-item" onclick="app.deleteFile()">Excluir</div>
+        <div class="menu-item" onclick="app.copyFile()">Copiar</div>
+        <div class="menu-item" onclick="app.cutFile()">Recortar</div>
+        <div class="menu-item" onclick="app.shareFile()">Compartilhar</div>
+        <div class="menu-item" onclick="app.fileInfo()">Propriedades</div>
+    </div>
+
+    <div class="modal" id="modal">
+        <div class="modal-content">
+            <h3 id="modalTitle"></h3>
+            <div id="modalBody"></div>
+            <div class="modal-buttons">
+                <button onclick="app.closeModal()">Cancelar</button>
+                <button class="primary" id="modalConfirm">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="fileInput" style="display:none" multiple>
+
+    <script src="app.js"></script>
+</body>
+</html>
