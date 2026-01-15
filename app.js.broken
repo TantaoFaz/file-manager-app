@@ -1,0 +1,863 @@
+class FileManager {
+    constructor() {
+        this.currentPath = '/storage/emulated/0';
+        this.history = [];
+        this.historyIndex = -1;
+        this.selectedFiles = new Set();
+        this.clipboard = null;
+        this.clipboardMode = null;
+        this.viewMode = 'grid';
+        this.init();
+    }
+
+    init() {
+        this.loadDirectory(this.currentPath);
+        this.setupEventListeners();
+        this.requestPermissions();
+    }
+
+    async requestPermissions() {
+        if (typeof Android !== 'undefined') {
+            try {
+                await Android.requestStoragePermission();
+            } catch (e) {
+                console.log('Permissao nao disponivel');
+            }
+        }
+    }
+
+    setupEventListeners() {
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            this.searchFiles(e.target.value);
+        });
+
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            this.handleFileUpload(e.target.files);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.context-menu')) {
+                this.hideContextMenu();
+            }
+        });
+
+        document.getElementById('fileGrid').addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const fileItem = e.target.closest('.file-item');
+            if (fileItem) {
+                this.showContextMenu(e.pageX, e.pageY, fileItem);
+            }
+        });
+    }
+
+    async loadDirectory(path) {
+        try {
+            const response = await this.executeTermux(`ls -la "${path}"`);
+            const files = this.parseLS(response, path);
+            this.renderFiles(files);
+    getFileIcon(file) {
+        if (file.isDirectory) {
+            return `<svg fill="#FFB84D" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
+        }
+        
+        const ext = file.name.split('.').pop().toLowerCase();
+        
+        // Minecraft
+        if (ext === 'mcpack') return `<svg fill="#8B4513" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 3c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/></svg>`;
+        if (ext === 'mcaddon') return `<svg fill="#6B8E23" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>`;
+        if (ext === 'mcworld') return `<svg fill="#228B22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>`;
+        if (ext === 'mctemplate') return `<svg fill="#CD853F" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/></svg>`;
+        
+        // Linguagens
+        if (ext === 'py') return `<svg fill="#3776AB" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'java') return `<svg fill="#007396" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'js' || ext === 'mjs') return `<svg fill="#F7DF1E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'html') return `<svg fill="#E34F26" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'css') return `<svg fill="#1572B6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'php') return `<svg fill="#777BB4" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'json') return `<svg fill="#000000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'apk') return `<svg fill="#27AE60" viewBox="0 0 24 24"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10z"/></svg>`;
+        
+        // Imagens
+        if (ext === 'jpg' || ext === 'jpeg' || ext === 'png') return `<svg fill="#3498DB" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        if (ext === 'gif') return `<svg fill="#FFA500" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        if (ext === 'svg') return `<svg fill="#FFB13B" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        
+        // Audio/Video
+        if (ext === 'mp3') return `<svg fill="#9B59B6" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+        if (ext === 'mp4') return `<svg fill="#E67E22" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+        
+        // Compactados
+        if (ext === 'zip' || ext === 'rar' || ext === '7z') return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        
+        // PDF e Docs
+        if (ext === 'pdf') return `<svg fill="#E74C3C" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'txt') return `<svg fill="#34495E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        
+        // Padrão
+        return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+            this.currentPath = path;
+            this.updateBreadcrumb();
+            this.updateHistory(path);
+            this.updateStatus(files.length);
+        } catch (error) {
+            this.showError('Erro ao carregar diretorio: ' + error.message);
+        }
+    }
+
+    async executeTermux(command) {
+        return new Promise((resolve, reject) => {
+            if (typeof Android !== 'undefined' && Android.executeCommand) {
+                const result = Android.executeCommand(command);
+                resolve(result);
+            } else {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', 'http://localhost:8080/execute', true);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.onload = function() {
+                    if (xhr.status === 200) {
+                        resolve(xhr.responseText);
+                    } else {
+                        reject(new Error('Comando falhou'));
+                    }
+                };
+                xhr.onerror = function() {
+                    reject(new Error('Erro de conexao'));
+                };
+                xhr.send(JSON.stringify({ command: command }));
+            }
+        });
+    }
+
+    parseLS(output, basePath) {
+        const lines = output.trim().split('\n');
+        const files = [];
+        
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line || line.startsWith('total')) continue;
+            
+            const parts = line.split(/\s+/);
+            if (parts.length < 9) continue;
+            
+            const permissions = parts[0];
+            const size = parts[4];
+            const name = parts.slice(8).join(' ');
+            
+            if (name === '.' || name === '..') continue;
+            
+            const isDir = permissions.startsWith('d');
+            
+            files.push({
+                name: name,
+                path: basePath + '/' + name,
+                isDirectory: isDir,
+                size: isDir ? null : parseInt(size),
+                permissions: permissions,
+                modified: parts[5] + ' ' + parts[6] + ' ' + parts[7]
+            });
+        }
+        
+        return files.sort((a, b) => {
+            if (a.isDirectory && !b.isDirectory) return -1;
+            if (!a.isDirectory && b.isDirectory) return 1;
+            return a.name.localeCompare(b.name);
+        });
+    }
+
+
+    
+    const ext = file.name.split('.').pop().toLowerCase();
+    
+    // Minecraft
+    if (ext === 'mcpack') {
+        return `<svg fill="#8B4513" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 3c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/></svg>`;
+    }
+    if (ext === 'mcaddon') {
+        return `<svg fill="#6B8E23" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>`;
+    }
+    if (ext === 'mcworld') {
+        return `<svg fill="#228B22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>`;
+    }
+    if (ext === 'mctemplate') {
+        return `<svg fill="#CD853F" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/></svg>`;
+    }
+    
+    // Linguagens de Programacao
+    if (ext === 'py') {
+        return `<svg fill="#3776AB" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'java') {
+        return `<svg fill="#007396" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'cpp' || ext === 'cc' || ext === 'cxx') {
+        return `<svg fill="#00599C" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'c') {
+        return `<svg fill="#A8B9CC" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'js' || ext === 'mjs') {
+        return `<svg fill="#F7DF1E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'ts' || ext === 'tsx') {
+        return `<svg fill="#3178C6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'jsx') {
+        return `<svg fill="#61DAFB" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'html' || ext === 'htm') {
+        return `<svg fill="#E34F26" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'css' || ext === 'scss' || ext === 'sass') {
+        return `<svg fill="#1572B6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'php') {
+        return `<svg fill="#777BB4" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'rb') {
+        return `<svg fill="#CC342D" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'go') {
+        return `<svg fill="#00ADD8" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'rs') {
+        return `<svg fill="#CE422B" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'swift') {
+        return `<svg fill="#FA7343" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'kt' || ext === 'kts') {
+        return `<svg fill="#7F52FF" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'dart') {
+        return `<svg fill="#0175C2" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'lua') {
+        return `<svg fill="#000080" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'sh' || ext === 'bash') {
+        return `<svg fill="#4EAA25" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'sql') {
+        return `<svg fill="#F29111" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Arquivos de Configuracao
+    if (ext === 'json') {
+        return `<svg fill="#000000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'xml') {
+        return `<svg fill="#FF6600" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'yaml' || ext === 'yml') {
+        return `<svg fill="#CB171E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'toml') {
+        return `<svg fill="#9C4121" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'ini' || ext === 'conf' || ext === 'config') {
+        return `<svg fill="#6C757D" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'env') {
+        return `<svg fill="#ECD53F" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'dockerfile') {
+        return `<svg fill="#2496ED" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Documentos
+    if (ext === 'pdf') {
+        return `<svg fill="#E74C3C" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'doc' || ext === 'docx') {
+        return `<svg fill="#2B579A" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'xls' || ext === 'xlsx') {
+        return `<svg fill="#27AE60" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'ppt' || ext === 'pptx') {
+        return `<svg fill="#D24726" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'txt' || ext === 'log') {
+        return `<svg fill="#34495E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'md' || ext === 'markdown') {
+        return `<svg fill="#000000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Imagens
+    if (ext === 'jpg' || ext === 'jpeg') {
+        return `<svg fill="#3498DB" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'png') {
+        return `<svg fill="#3498DB" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'gif') {
+        return `<svg fill="#FFA500" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'svg') {
+        return `<svg fill="#FFB13B" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'ico') {
+        return `<svg fill="#1ABC9C" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'webp') {
+        return `<svg fill="#9C27B0" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'psd') {
+        return `<svg fill="#001E36" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    if (ext === 'ai') {
+        return `<svg fill="#FF9A00" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+    }
+    
+    // Audio
+    if (ext === 'mp3') {
+        return `<svg fill="#9B59B6" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+    }
+    if (ext === 'wav' || ext === 'flac') {
+        return `<svg fill="#8E44AD" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+    }
+    if (ext === 'ogg' || ext === 'opus') {
+        return `<svg fill="#6C3483" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+    }
+    if (ext === 'm4a' || ext === 'aac') {
+        return `<svg fill="#C39BD3" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+    }
+    
+    // Video
+    if (ext === 'mp4' || ext === 'm4v') {
+        return `<svg fill="#E67E22" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    if (ext === 'avi') {
+        return `<svg fill="#D35400" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    if (ext === 'mkv') {
+        return `<svg fill="#F39C12" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    if (ext === 'mov') {
+        return `<svg fill="#E59866" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    if (ext === 'wmv' || ext === 'flv') {
+        return `<svg fill="#DC7633" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    if (ext === 'webm') {
+        return `<svg fill="#CA6F1E" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+    }
+    
+    // Arquivos Compactados
+    if (ext === 'zip') {
+        return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'rar') {
+        return `<svg fill="#7F8C8D" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === '7z') {
+        return `<svg fill="#5D6D7E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'tar' || ext === 'gz' || ext === 'bz2') {
+        return `<svg fill="#ABB2B9" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'xz' || ext === 'lz' || ext === 'lzma') {
+        return `<svg fill="#D5D8DC" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Executaveis e Binarios
+    if (ext === 'apk') {
+        return `<svg fill="#27AE60" viewBox="0 0 24 24"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48C13.85 1.23 12.95 1 12 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31C6.97 3.26 6 5.01 6 7h12c0-1.99-.97-3.75-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>`;
+    }
+    if (ext === 'exe') {
+        return `<svg fill="#E74C3C" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'dll' || ext === 'so') {
+        return `<svg fill="#C0392B" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'deb') {
+        return `<svg fill="#A30000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'rpm') {
+        return `<svg fill="#EE0000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'jar') {
+        return `<svg fill="#5382A1" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Fontes
+    if (ext === 'ttf' || ext === 'otf') {
+        return `<svg fill="#FF6F00" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'woff' || ext === 'woff2') {
+        return `<svg fill="#F57C00" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    if (ext === 'eot') {
+        return `<svg fill="#E65100" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Dados e Banco de Dados
+    if (ext === 'db' || ext === 'sqlite' || ext === 'sqlite3') {
+        return `<svg fill="#003B57" viewBox="0 0 24 24"><path d="M12 3C7.58 3 4 4.79 4 7s3.58 4 8 4 8-1.79 8-4-3.58-4-8-4zM4 9v3c0 2.21 3.58 4 8 4s8-1.79 8-4V9c0 2.21-3.58 4-8 4s-8-1.79-8-4zm0 5v3c0 2.21 3.58 4 8 4s8-1.79 8-4v-3c0 2.21-3.58 4-8 4s-8-1.79-8-4z"/></svg>`;
+    }
+    if (ext === 'csv') {
+        return `<svg fill="#217346" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Certificados e Chaves
+    if (ext === 'pem' || ext === 'crt' || ext === 'cer') {
+        return `<svg fill="#FFC107" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>`;
+    }
+    if (ext === 'key' || ext === 'pub') {
+        return `<svg fill="#FF9800" viewBox="0 0 24 24"><path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>`;
+    }
+    
+    // Outros
+    if (ext === 'iso') {
+        return `<svg fill="#607D8B" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-12.5c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 5.5c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/></svg>`;
+    }
+    if (ext === 'dmg') {
+        return `<svg fill="#999999" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-12.5c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 5.5c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/></svg>`;
+    }
+    if (ext === 'torrent') {
+        return `<svg fill="#00A67E" viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>`;
+    }
+    if (ext === 'blend') {
+        return `<svg fill="#F5792A" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+    
+    // Padrao para arquivos desconhecidos
+    return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+}
+
+
+    renderFiles(files) {
+    getFileIcon(file) {
+        if (file.isDirectory) {
+            return `<svg fill="#FFB84D" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
+        }
+        
+        const ext = file.name.split('.').pop().toLowerCase();
+        
+        // Minecraft
+        if (ext === 'mcpack') return `<svg fill="#8B4513" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 3c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/></svg>`;
+        if (ext === 'mcaddon') return `<svg fill="#6B8E23" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>`;
+        if (ext === 'mcworld') return `<svg fill="#228B22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>`;
+        if (ext === 'mctemplate') return `<svg fill="#CD853F" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/></svg>`;
+        
+        // Linguagens
+        if (ext === 'py') return `<svg fill="#3776AB" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'java') return `<svg fill="#007396" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'js' || ext === 'mjs') return `<svg fill="#F7DF1E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'html') return `<svg fill="#E34F26" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'css') return `<svg fill="#1572B6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'php') return `<svg fill="#777BB4" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'json') return `<svg fill="#000000" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'apk') return `<svg fill="#27AE60" viewBox="0 0 24 24"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10z"/></svg>`;
+        
+        // Imagens
+        if (ext === 'jpg' || ext === 'jpeg' || ext === 'png') return `<svg fill="#3498DB" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        if (ext === 'gif') return `<svg fill="#FFA500" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        if (ext === 'svg') return `<svg fill="#FFB13B" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`;
+        
+        // Audio/Video
+        if (ext === 'mp3') return `<svg fill="#9B59B6" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+        if (ext === 'mp4') return `<svg fill="#E67E22" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>`;
+        
+        // Compactados
+        if (ext === 'zip' || ext === 'rar' || ext === '7z') return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        
+        // PDF e Docs
+        if (ext === 'pdf') return `<svg fill="#E74C3C" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        if (ext === 'txt') return `<svg fill="#34495E" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+        
+        // Padrão
+        return `<svg fill="#95A5A6" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+        const grid = document.getElementById('fileGrid');
+        grid.innerHTML = '';
+        
+        files.forEach(file => {
+            const item = document.createElement('div');
+            item.className = 'file-item';
+            item.dataset.path = file.path;
+            item.dataset.isDir = file.isDirectory;
+            
+            const icon = this.getFileIcon(file);
+            const size = file.isDirectory ? '' : this.formatSize(file.size);
+            
+            item.innerHTML = `
+                <div class="file-icon">${icon}</div>
+                <div class="file-name">${this.escapeHtml(file.name)}</div>
+                ${size ? `<div class="file-meta">${size}</div>` : ''}
+            `;
+            
+            item.addEventListener('click', (e) => this.handleFileClick(e, file));
+            item.addEventListener('dblclick', () => this.openFile(file));
+            
+            grid.appendChild(item);
+        });
+    }
+
+
+    formatSize(bytes) {
+        if (!bytes) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    handleFileClick(e, file) {
+        const item = e.currentTarget;
+        
+        if (e.ctrlKey || e.metaKey) {
+            item.classList.toggle('selected');
+            if (item.classList.contains('selected')) {
+                this.selectedFiles.add(file.path);
+            } else {
+                this.selectedFiles.delete(file.path);
+            }
+        } else {
+            document.querySelectorAll('.file-item').forEach(el => {
+                el.classList.remove('selected');
+            });
+            this.selectedFiles.clear();
+            item.classList.add('selected');
+            this.selectedFiles.add(file.path);
+        }
+    }
+
+    openFile(file) {
+        if (!file) {
+            const selected = Array.from(this.selectedFiles)[0];
+            if (!selected) return;
+            const item = document.querySelector(`[data-path="${selected}"]`);
+            file = {
+                path: selected,
+                isDirectory: item.dataset.isDir === 'true',
+                name: item.querySelector('.file-name').textContent
+            };
+        }
+        
+        if (file.isDirectory) {
+            this.loadDirectory(file.path);
+        } else {
+            this.executeTermux(`xdg-open "${file.path}" || termux-open "${file.path}"`);
+        }
+    }
+
+    navigateTo(path) {
+        this.loadDirectory(path);
+    }
+
+    goBack() {
+        if (this.historyIndex > 0) {
+            this.historyIndex--;
+            this.loadDirectory(this.history[this.historyIndex]);
+        }
+    }
+
+    goForward() {
+        if (this.historyIndex < this.history.length - 1) {
+            this.historyIndex++;
+            this.loadDirectory(this.history[this.historyIndex]);
+        }
+    }
+
+    goUp() {
+        const parts = this.currentPath.split('/');
+        parts.pop();
+        const parent = parts.join('/') || '/';
+        this.loadDirectory(parent);
+    }
+
+    updateHistory(path) {
+        if (this.history[this.historyIndex] !== path) {
+            this.history = this.history.slice(0, this.historyIndex + 1);
+            this.history.push(path);
+            this.historyIndex = this.history.length - 1;
+        }
+    }
+
+    updateBreadcrumb() {
+        const breadcrumb = document.getElementById('breadcrumb');
+        const parts = this.currentPath.split('/').filter(p => p);
+        
+        breadcrumb.innerHTML = '';
+        
+        const root = document.createElement('span');
+        root.textContent = '/';
+        root.onclick = () => this.navigateTo('/');
+        breadcrumb.appendChild(root);
+        
+        let path = '';
+        parts.forEach((part, index) => {
+            path += '/' + part;
+            
+            const sep = document.createElement('span');
+            sep.textContent = ' > ';
+            breadcrumb.appendChild(sep);
+            
+            const link = document.createElement('span');
+            link.textContent = part;
+            const currentPath = path;
+            link.onclick = () => this.navigateTo(currentPath);
+            
+            if (index === parts.length - 1) {
+                link.style.fontWeight = 'bold';
+            }
+            
+            breadcrumb.appendChild(link);
+        });
+    }
+
+    updateStatus(count) {
+        const selected = this.selectedFiles.size;
+        const info = document.getElementById('statusInfo');
+        info.textContent = `${count} itens` + (selected > 0 ? ` | ${selected} selecionado(s)` : '');
+    }
+
+    toggleSidebar() {
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.querySelector('.overlay');
+        sidebar.classList.toggle('open');
+        overlay.classList.toggle('active');
+    }
+
+    toggleView() {
+        const grid = document.getElementById('fileGrid');
+        this.viewMode = this.viewMode === 'grid' ? 'list' : 'grid';
+        if (this.viewMode === 'list') {
+            grid.classList.add('list-view');
+        } else {
+            grid.classList.remove('list-view');
+        }
+    }
+
+    refresh() {
+        this.loadDirectory(this.currentPath);
+    }
+
+    async showCreateMenu() {
+        const modal = document.getElementById('modal');
+        const title = document.getElementById('modalTitle');
+        const body = document.getElementById('modalBody');
+        const confirm = document.getElementById('modalConfirm');
+        
+        title.textContent = 'Criar Novo';
+        body.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <button onclick="app.createFolder()" style="padding: 12px; border: 1px solid #ddd; background: white; border-radius: 6px; cursor: pointer;">Nova Pasta</button>
+                <button onclick="app.createFile()" style="padding: 12px; border: 1px solid #ddd; background: white; border-radius: 6px; cursor: pointer;">Novo Arquivo</button>
+            </div>
+        `;
+        
+        modal.classList.add('show');
+    }
+
+    async createFolder() {
+        this.closeModal();
+        const name = prompt('Nome da pasta:');
+        if (!name) return;
+        
+        try {
+            await this.executeTermux(`mkdir -p "${this.currentPath}/${name}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao criar pasta: ' + error.message);
+        }
+    }
+
+    async createFile() {
+        this.closeModal();
+        const name = prompt('Nome do arquivo:');
+        if (!name) return;
+        
+        try {
+            await this.executeTermux(`touch "${this.currentPath}/${name}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao criar arquivo: ' + error.message);
+        }
+    }
+
+    uploadFile() {
+        document.getElementById('fileInput').click();
+    }
+
+    async handleFileUpload(files) {
+        for (let file of files) {
+            try {
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    const content = e.target.result;
+                    const base64 = btoa(content);
+                    await this.executeTermux(`echo "${base64}" | base64 -d > "${this.currentPath}/${file.name}"`);
+                };
+                reader.readAsBinaryString(file);
+            } catch (error) {
+                this.showError('Erro ao fazer upload: ' + error.message);
+            }
+        }
+        setTimeout(() => this.refresh(), 1000);
+    }
+
+    async renameFile() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        const oldName = selected.split('/').pop();
+        const newName = prompt('Novo nome:', oldName);
+        if (!newName || newName === oldName) return;
+        
+        try {
+            const dir = selected.substring(0, selected.lastIndexOf('/'));
+            await this.executeTermux(`mv "${selected}" "${dir}/${newName}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao renomear: ' + error.message);
+        }
+    }
+
+    async deleteFile() {
+        this.hideContextMenu();
+        if (this.selectedFiles.size === 0) return;
+        
+        if (!confirm('Deseja realmente excluir os arquivos selecionados?')) return;
+        
+        try {
+            for (let path of this.selectedFiles) {
+                await this.executeTermux(`rm -rf "${path}"`);
+            }
+            this.selectedFiles.clear();
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao excluir: ' + error.message);
+        }
+    }
+
+    async copyFile() {
+        this.hideContextMenu();
+        this.clipboard = Array.from(this.selectedFiles);
+        this.clipboardMode = 'copy';
+        this.showMessage('Arquivos copiados');
+    }
+
+    async cutFile() {
+        this.hideContextMenu();
+        this.clipboard = Array.from(this.selectedFiles);
+        this.clipboardMode = 'cut';
+        this.showMessage('Arquivos recortados');
+    }
+
+    async pasteFile() {
+        if (!this.clipboard || this.clipboard.length === 0) return;
+        
+        try {
+            for (let path of this.clipboard) {
+                const name = path.split('/').pop();
+                const dest = `${this.currentPath}/${name}`;
+                
+                if (this.clipboardMode === 'copy') {
+                    await this.executeTermux(`cp -r "${path}" "${dest}"`);
+                } else if (this.clipboardMode === 'cut') {
+                    await this.executeTermux(`mv "${path}" "${dest}"`);
+                }
+            }
+            
+            if (this.clipboardMode === 'cut') {
+                this.clipboard = null;
+                this.clipboardMode = null;
+            }
+            
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao colar: ' + error.message);
+        }
+    }
+
+    async shareFile() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        try {
+            await this.executeTermux(`termux-share "${selected}"`);
+        } catch (error) {
+            this.showError('Erro ao compartilhar: ' + error.message);
+        }
+    }
+
+    async fileInfo() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        try {
+            const info = await this.executeTermux(`stat "${selected}"`);
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const body = document.getElementById('modalBody');
+            
+            title.textContent = 'Propriedades';
+            body.innerHTML = `<pre style="white-space: pre-wrap; font-size: 12px;">${this.escapeHtml(info)}</pre>`;
+            
+            modal.classList.add('show');
+        } catch (error) {
+            this.showError('Erro ao obter informacoes: ' + error.message);
+        }
+    }
+
+    searchFiles(query) {
+        if (!query) {
+            this.refresh();
+            return;
+        }
+        
+        const items = document.querySelectorAll('.file-item');
+        items.forEach(item => {
+            const name = item.querySelector('.file-name').textContent.toLowerCase();
+            if (name.includes(query.toLowerCase())) {
+                item.style.display = '';
+            } else {
+                item.style.display = 'none';
+            }
+        });
+    }
+
+    showContextMenu(x, y, fileItem) {
+        const menu = document.getElementById('contextMenu');
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+        menu.classList.add('show');
+    }
+
+    hideContextMenu() {
+        document.getElementById('contextMenu').classList.remove('show');
+    }
+
+    closeModal() {
+        document.getElementById('modal').classList.remove('show');
+    }
+
+    showError(message) {
+        alert(message);
+    }
+
+    showMessage(message) {
+        const status = document.getElementById('statusInfo');
+        const original = status.textContent;
+        status.textContent = message;
+        setTimeout(() => {
+            status.textContent = original;
+        }, 2000);
+    }
+}
+
+const app = new FileManager();

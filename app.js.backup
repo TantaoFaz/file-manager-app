@@ -1,0 +1,542 @@
+class FileManager {
+    constructor() {
+        this.currentPath = '/storage/emulated/0';
+        this.history = [];
+        this.historyIndex = -1;
+        this.selectedFiles = new Set();
+        this.clipboard = null;
+        this.clipboardMode = null;
+        this.viewMode = 'grid';
+        this.init();
+    }
+
+    init() {
+        this.loadDirectory(this.currentPath);
+        this.setupEventListeners();
+        this.requestPermissions();
+    }
+
+    async requestPermissions() {
+        if (typeof Android !== 'undefined') {
+            try {
+                await Android.requestStoragePermission();
+            } catch (e) {
+                console.log('Permissao nao disponivel');
+            }
+        }
+    }
+
+    setupEventListeners() {
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            this.searchFiles(e.target.value);
+        });
+
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            this.handleFileUpload(e.target.files);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.context-menu')) {
+                this.hideContextMenu();
+            }
+        });
+
+        document.getElementById('fileGrid').addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const fileItem = e.target.closest('.file-item');
+            if (fileItem) {
+                this.showContextMenu(e.pageX, e.pageY, fileItem);
+            }
+        });
+    }
+
+    async loadDirectory(path) {
+        try {
+            const response = await this.executeTermux(`ls -la "${path}"`);
+            const files = this.parseLS(response, path);
+            this.renderFiles(files);
+            this.currentPath = path;
+            this.updateBreadcrumb();
+            this.updateHistory(path);
+            this.updateStatus(files.length);
+        } catch (error) {
+            this.showError('Erro ao carregar diretorio: ' + error.message);
+        }
+    }
+
+    async executeTermux(command) {
+        return new Promise((resolve, reject) => {
+            if (typeof Android !== 'undefined' && Android.executeCommand) {
+                const result = Android.executeCommand(command);
+                resolve(result);
+            } else {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', 'http://localhost:8080/execute', true);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.onload = function() {
+                    if (xhr.status === 200) {
+                        resolve(xhr.responseText);
+                    } else {
+                        reject(new Error('Comando falhou'));
+                    }
+                };
+                xhr.onerror = function() {
+                    reject(new Error('Erro de conexao'));
+                };
+                xhr.send(JSON.stringify({ command: command }));
+            }
+        });
+    }
+
+    parseLS(output, basePath) {
+        const lines = output.trim().split('\n');
+        const files = [];
+        
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line || line.startsWith('total')) continue;
+            
+            const parts = line.split(/\s+/);
+            if (parts.length < 9) continue;
+            
+            const permissions = parts[0];
+            const size = parts[4];
+            const name = parts.slice(8).join(' ');
+            
+            if (name === '.' || name === '..') continue;
+            
+            const isDir = permissions.startsWith('d');
+            
+            files.push({
+                name: name,
+                path: basePath + '/' + name,
+                isDirectory: isDir,
+                size: isDir ? null : parseInt(size),
+                permissions: permissions,
+                modified: parts[5] + ' ' + parts[6] + ' ' + parts[7]
+            });
+        }
+        
+        return files.sort((a, b) => {
+            if (a.isDirectory && !b.isDirectory) return -1;
+            if (!a.isDirectory && b.isDirectory) return 1;
+            return a.name.localeCompare(b.name);
+        });
+    }
+
+    renderFiles(files) {
+        const grid = document.getElementById('fileGrid');
+        grid.innerHTML = '';
+        
+        files.forEach(file => {
+            const item = document.createElement('div');
+            item.className = 'file-item';
+            item.dataset.path = file.path;
+            item.dataset.isDir = file.isDirectory;
+            
+            const icon = this.getFileIcon(file);
+            const size = file.isDirectory ? '' : this.formatSize(file.size);
+            
+            item.innerHTML = `
+                <div class="file-icon">${icon}</div>
+                <div class="file-name">${this.escapeHtml(file.name)}</div>
+                ${size ? `<div class="file-meta">${size}</div>` : ''}
+            `;
+            
+            item.addEventListener('click', (e) => this.handleFileClick(e, file));
+            item.addEventListener('dblclick', () => this.openFile(file));
+            
+            grid.appendChild(item);
+        });
+    }
+
+    getFileIcon(file) {
+        if (file.isDirectory) {
+            return `<svg fill="#FFB84D" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
+        }
+        
+        const ext = file.name.split('.').pop().toLowerCase();
+        const iconMap = {
+            'pdf': { color: '#E74C3C', icon: 'document' },
+            'jpg': { color: '#3498DB', icon: 'image' },
+            'jpeg': { color: '#3498DB', icon: 'image' },
+            'png': { color: '#3498DB', icon: 'image' },
+            'gif': { color: '#3498DB', icon: 'image' },
+            'mp3': { color: '#9B59B6', icon: 'music' },
+            'mp4': { color: '#E67E22', icon: 'video' },
+            'zip': { color: '#95A5A6', icon: 'archive' },
+            'txt': { color: '#34495E', icon: 'document' },
+            'js': { color: '#F39C12', icon: 'code' },
+            'html': { color: '#E74C3C', icon: 'code' },
+            'css': { color: '#3498DB', icon: 'code' },
+            'apk': { color: '#27AE60', icon: 'android' }
+        };
+        
+        const fileType = iconMap[ext] || { color: '#95A5A6', icon: 'document' };
+        
+        return `<svg fill="${fileType.color}" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`;
+    }
+
+    formatSize(bytes) {
+        if (!bytes) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    handleFileClick(e, file) {
+        const item = e.currentTarget;
+        
+        if (e.ctrlKey || e.metaKey) {
+            item.classList.toggle('selected');
+            if (item.classList.contains('selected')) {
+                this.selectedFiles.add(file.path);
+            } else {
+                this.selectedFiles.delete(file.path);
+            }
+        } else {
+            document.querySelectorAll('.file-item').forEach(el => {
+                el.classList.remove('selected');
+            });
+            this.selectedFiles.clear();
+            item.classList.add('selected');
+            this.selectedFiles.add(file.path);
+        }
+    }
+
+    openFile(file) {
+        if (!file) {
+            const selected = Array.from(this.selectedFiles)[0];
+            if (!selected) return;
+            const item = document.querySelector(`[data-path="${selected}"]`);
+            file = {
+                path: selected,
+                isDirectory: item.dataset.isDir === 'true',
+                name: item.querySelector('.file-name').textContent
+            };
+        }
+        
+        if (file.isDirectory) {
+            this.loadDirectory(file.path);
+        } else {
+            this.executeTermux(`xdg-open "${file.path}" || termux-open "${file.path}"`);
+        }
+    }
+
+    navigateTo(path) {
+        this.loadDirectory(path);
+    }
+
+    goBack() {
+        if (this.historyIndex > 0) {
+            this.historyIndex--;
+            this.loadDirectory(this.history[this.historyIndex]);
+        }
+    }
+
+    goForward() {
+        if (this.historyIndex < this.history.length - 1) {
+            this.historyIndex++;
+            this.loadDirectory(this.history[this.historyIndex]);
+        }
+    }
+
+    goUp() {
+        const parts = this.currentPath.split('/');
+        parts.pop();
+        const parent = parts.join('/') || '/';
+        this.loadDirectory(parent);
+    }
+
+    updateHistory(path) {
+        if (this.history[this.historyIndex] !== path) {
+            this.history = this.history.slice(0, this.historyIndex + 1);
+            this.history.push(path);
+            this.historyIndex = this.history.length - 1;
+        }
+    }
+
+    updateBreadcrumb() {
+        const breadcrumb = document.getElementById('breadcrumb');
+        const parts = this.currentPath.split('/').filter(p => p);
+        
+        breadcrumb.innerHTML = '';
+        
+        const root = document.createElement('span');
+        root.textContent = '/';
+        root.onclick = () => this.navigateTo('/');
+        breadcrumb.appendChild(root);
+        
+        let path = '';
+        parts.forEach((part, index) => {
+            path += '/' + part;
+            
+            const sep = document.createElement('span');
+            sep.textContent = ' > ';
+            breadcrumb.appendChild(sep);
+            
+            const link = document.createElement('span');
+            link.textContent = part;
+            const currentPath = path;
+            link.onclick = () => this.navigateTo(currentPath);
+            
+            if (index === parts.length - 1) {
+                link.style.fontWeight = 'bold';
+            }
+            
+            breadcrumb.appendChild(link);
+        });
+    }
+
+    updateStatus(count) {
+        const selected = this.selectedFiles.size;
+        const info = document.getElementById('statusInfo');
+        info.textContent = `${count} itens` + (selected > 0 ? ` | ${selected} selecionado(s)` : '');
+    }
+
+    toggleSidebar() {
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.querySelector('.overlay');
+        sidebar.classList.toggle('open');
+        overlay.classList.toggle('active');
+    }
+
+    toggleView() {
+        const grid = document.getElementById('fileGrid');
+        this.viewMode = this.viewMode === 'grid' ? 'list' : 'grid';
+        if (this.viewMode === 'list') {
+            grid.classList.add('list-view');
+        } else {
+            grid.classList.remove('list-view');
+        }
+    }
+
+    refresh() {
+        this.loadDirectory(this.currentPath);
+    }
+
+    async showCreateMenu() {
+        const modal = document.getElementById('modal');
+        const title = document.getElementById('modalTitle');
+        const body = document.getElementById('modalBody');
+        const confirm = document.getElementById('modalConfirm');
+        
+        title.textContent = 'Criar Novo';
+        body.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <button onclick="app.createFolder()" style="padding: 12px; border: 1px solid #ddd; background: white; border-radius: 6px; cursor: pointer;">Nova Pasta</button>
+                <button onclick="app.createFile()" style="padding: 12px; border: 1px solid #ddd; background: white; border-radius: 6px; cursor: pointer;">Novo Arquivo</button>
+            </div>
+        `;
+        
+        modal.classList.add('show');
+    }
+
+    async createFolder() {
+        this.closeModal();
+        const name = prompt('Nome da pasta:');
+        if (!name) return;
+        
+        try {
+            await this.executeTermux(`mkdir -p "${this.currentPath}/${name}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao criar pasta: ' + error.message);
+        }
+    }
+
+    async createFile() {
+        this.closeModal();
+        const name = prompt('Nome do arquivo:');
+        if (!name) return;
+        
+        try {
+            await this.executeTermux(`touch "${this.currentPath}/${name}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao criar arquivo: ' + error.message);
+        }
+    }
+
+    uploadFile() {
+        document.getElementById('fileInput').click();
+    }
+
+    async handleFileUpload(files) {
+        for (let file of files) {
+            try {
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    const content = e.target.result;
+                    const base64 = btoa(content);
+                    await this.executeTermux(`echo "${base64}" | base64 -d > "${this.currentPath}/${file.name}"`);
+                };
+                reader.readAsBinaryString(file);
+            } catch (error) {
+                this.showError('Erro ao fazer upload: ' + error.message);
+            }
+        }
+        setTimeout(() => this.refresh(), 1000);
+    }
+
+    async renameFile() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        const oldName = selected.split('/').pop();
+        const newName = prompt('Novo nome:', oldName);
+        if (!newName || newName === oldName) return;
+        
+        try {
+            const dir = selected.substring(0, selected.lastIndexOf('/'));
+            await this.executeTermux(`mv "${selected}" "${dir}/${newName}"`);
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao renomear: ' + error.message);
+        }
+    }
+
+    async deleteFile() {
+        this.hideContextMenu();
+        if (this.selectedFiles.size === 0) return;
+        
+        if (!confirm('Deseja realmente excluir os arquivos selecionados?')) return;
+        
+        try {
+            for (let path of this.selectedFiles) {
+                await this.executeTermux(`rm -rf "${path}"`);
+            }
+            this.selectedFiles.clear();
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao excluir: ' + error.message);
+        }
+    }
+
+    async copyFile() {
+        this.hideContextMenu();
+        this.clipboard = Array.from(this.selectedFiles);
+        this.clipboardMode = 'copy';
+        this.showMessage('Arquivos copiados');
+    }
+
+    async cutFile() {
+        this.hideContextMenu();
+        this.clipboard = Array.from(this.selectedFiles);
+        this.clipboardMode = 'cut';
+        this.showMessage('Arquivos recortados');
+    }
+
+    async pasteFile() {
+        if (!this.clipboard || this.clipboard.length === 0) return;
+        
+        try {
+            for (let path of this.clipboard) {
+                const name = path.split('/').pop();
+                const dest = `${this.currentPath}/${name}`;
+                
+                if (this.clipboardMode === 'copy') {
+                    await this.executeTermux(`cp -r "${path}" "${dest}"`);
+                } else if (this.clipboardMode === 'cut') {
+                    await this.executeTermux(`mv "${path}" "${dest}"`);
+                }
+            }
+            
+            if (this.clipboardMode === 'cut') {
+                this.clipboard = null;
+                this.clipboardMode = null;
+            }
+            
+            this.refresh();
+        } catch (error) {
+            this.showError('Erro ao colar: ' + error.message);
+        }
+    }
+
+    async shareFile() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        try {
+            await this.executeTermux(`termux-share "${selected}"`);
+        } catch (error) {
+            this.showError('Erro ao compartilhar: ' + error.message);
+        }
+    }
+
+    async fileInfo() {
+        this.hideContextMenu();
+        const selected = Array.from(this.selectedFiles)[0];
+        if (!selected) return;
+        
+        try {
+            const info = await this.executeTermux(`stat "${selected}"`);
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const body = document.getElementById('modalBody');
+            
+            title.textContent = 'Propriedades';
+            body.innerHTML = `<pre style="white-space: pre-wrap; font-size: 12px;">${this.escapeHtml(info)}</pre>`;
+            
+            modal.classList.add('show');
+        } catch (error) {
+            this.showError('Erro ao obter informacoes: ' + error.message);
+        }
+    }
+
+    searchFiles(query) {
+        if (!query) {
+            this.refresh();
+            return;
+        }
+        
+        const items = document.querySelectorAll('.file-item');
+        items.forEach(item => {
+            const name = item.querySelector('.file-name').textContent.toLowerCase();
+            if (name.includes(query.toLowerCase())) {
+                item.style.display = '';
+            } else {
+                item.style.display = 'none';
+            }
+        });
+    }
+
+    showContextMenu(x, y, fileItem) {
+        const menu = document.getElementById('contextMenu');
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+        menu.classList.add('show');
+    }
+
+    hideContextMenu() {
+        document.getElementById('contextMenu').classList.remove('show');
+    }
+
+    closeModal() {
+        document.getElementById('modal').classList.remove('show');
+    }
+
+    showError(message) {
+        alert(message);
+    }
+
+    showMessage(message) {
+        const status = document.getElementById('statusInfo');
+        const original = status.textContent;
+        status.textContent = message;
+        setTimeout(() => {
+            status.textContent = original;
+        }, 2000);
+    }
+}
+
+const app = new FileManager();

@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="com.tantaofaz.filemanager" version="1.0.0" xmlns="http://www.w3.org/ns/widgets">
+    <name>File Manager</name>
+    <description>Advanced File Manager with AI</description>
+    <author email="dev@tantaofaz.com">TantaoFaz</author>
+    
+    <preference name="android-minSdkVersion" value="24" />
+    <preference name="android-targetSdkVersion" value="34" />
+    <preference name="android-compileSdkVersion" value="34" />
+    
+    <platform name="android">
+        <allow-intent href="market:*" />
+    </platform>
+</widget>
